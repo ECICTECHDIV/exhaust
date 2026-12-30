@@ -5,16 +5,29 @@
  * BUILTIN_WASH_TEMPLATES 等常數）。
  * ============================================================ */
 
+// 頁尾版本顯示：「v版號・更新日期」，APP_VERSION、LAST_UPDATED 定義在 data.js 最上方（要跟 sw.js 的 CACHE_NAME 版號一致）
+(function showAppVersion(){
+  const el = document.querySelector(".app-version");
+  if(el) el.textContent = "v" + APP_VERSION + "・" + LAST_UPDATED;
+})();
+
+// localStorage 名稱一律加專屬前綴 dyeEnergy_（同網域其他工具共用 localStorage，不可用 clear()）
+const SAVED_SETS_KEY = "dyeEnergy_savedSets";
+const AUTOSAVE_KEY = "dyeEnergy_autosave";
 
 function getSettings(){
+  // 這三個值若為 0 或超出範圍，下面的除法會變成除以零（算出無限大），所以在這裡限制範圍
+  const boilerEfficiency = Math.min(1, Math.max(0.01, Number(document.getElementById("s_boilerEfficiency").value) || 0));
+  const steamLatentHeat = Number(document.getElementById("s_steamLatentHeat").value) || 0;
+  const heatLossFactor = Math.min(0.9, Math.max(0, Number(document.getElementById("s_heatLossFactor").value) || 0));
   return {
     waterHeatCapacity: Number(document.getElementById("s_waterHeatCapacity").value) || 0,
-    boilerEfficiency: Number(document.getElementById("s_boilerEfficiency").value) || 0,
-    steamLatentHeat: Number(document.getElementById("s_steamLatentHeat").value) || 0,
+    boilerEfficiency: boilerEfficiency,
+    steamLatentHeat: steamLatentHeat > 0 ? steamLatentHeat : DEFAULT_SETTINGS.steamLatentHeat,
     electricityEmissionFactor: Number(document.getElementById("s_electricityEmissionFactor").value) || 0,
     waterInOutTime: Number(document.getElementById("s_waterInOutTime").value) || 0,
     temperatureMaintainFactor: Number(document.getElementById("s_temperatureMaintainFactor").value) || 0,
-    heatLossFactor: Number(document.getElementById("s_heatLossFactor").value) || 0,
+    heatLossFactor: heatLossFactor,
     residualWaterFactor: Number(document.getElementById("s_residualWaterFactor").value) || 0
   };
 }
@@ -31,7 +44,17 @@ function applySettingsToForm(settings){
 document.getElementById("resetSettingsBtn").addEventListener("click", ()=>{
   applySettingsToForm(DEFAULT_SETTINGS);
 });
+// 輸入完離開欄位時，把這三個有限制範圍的欄位改回實際會用的值，畫面上看到的數字才跟計算一致
+["s_boilerEfficiency","s_steamLatentHeat","s_heatLossFactor"].forEach(id=>{
+  document.getElementById(id).addEventListener("change", ()=>{
+    const s = getSettings();
+    document.getElementById("s_boilerEfficiency").value = s.boilerEfficiency;
+    document.getElementById("s_steamLatentHeat").value = s.steamLatentHeat;
+    document.getElementById("s_heatLossFactor").value = s.heatLossFactor;
+  });
+});
 
+const LANG_KEY = "dyeEnergy_lang";
 const state = { lang:"zh" };
 function T(key){ return TRANSLATIONS[state.lang][key] || key; }
 
@@ -39,6 +62,9 @@ function setLanguage(lang){
   state.lang = lang;
   document.getElementById("langBtnZh").classList.toggle("active", lang==="zh");
   document.getElementById("langBtnEn").classList.toggle("active", lang==="en");
+  document.documentElement.lang = lang === "en" ? "en" : "zh-Hant";
+  document.title = T("appTitle");
+  try{ localStorage.setItem(LANG_KEY, lang); }catch(err){ /* 無痕模式等情況存不了，忽略 */ }
   applyLanguage();
 }
 function applyLanguage(){
@@ -83,6 +109,8 @@ document.querySelectorAll(".tab-btn").forEach(btn=>{
     document.querySelectorAll(".panel").forEach(p=>p.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById("panel-"+btn.dataset.tab).classList.add("active");
+    // 切到計算結果就自動重算，避免畫面上還留著改動前的舊數字
+    if(btn.dataset.tab === "results") runCalculation();
   });
 });
 
@@ -276,6 +304,8 @@ function wireProcessCard(p){
   });
   document.querySelector(`.process-card-delete[data-del-id="${p.id}"]`).addEventListener("click", (e)=>{
     e.stopPropagation();
+    const msg = state.lang==="en" ? `Delete "${p.name}"?` : `確定要刪除「${p.name}」嗎？`;
+    if(!confirm(msg)) return;
     deleteProcess(p.id);
   });
 
@@ -310,6 +340,7 @@ function wireProcessCard(p){
     const rowsEl = document.querySelector(`.dyeing-stage-rows[data-rows-id="${p.id}"]`);
     rowsEl.innerHTML = p.dyeingStages.map((s,i)=>renderDyeingStageRowHTML(p.id,i,s)).join("");
     wireDyeingStageInputs(p);
+    e.target.value = ""; // 套用後選單回到「選擇範本」，之後再手動改階段時，選單不會還停在舊範本名稱造成誤會
   });
 
   document.querySelector(`.wash-template-select[data-tplproc-id="${p.id}"]`).addEventListener("change", (e)=>{
@@ -319,6 +350,7 @@ function wireProcessCard(p){
     const rowsEl = document.querySelector(`.wash-stage-rows[data-washrows-id="${p.id}"]`);
     rowsEl.innerHTML = p.washSteps.map((s,i)=>renderWashStepRowHTML(p.id,i,s)).join("");
     wireWashStepInputs(p);
+    e.target.value = "";
   });
 }
 
@@ -367,14 +399,13 @@ document.getElementById("clearProcessBtn").addEventListener("click", ()=>{
   if(!confirm(msg)) return;
   processes = [];
   processIdCounter = 0;
-  localStorage.removeItem("dyeEnergy_autosave");
+  clearAutoSaveDraft();
   addProcess();
   document.getElementById("resultsOutput").innerHTML = "";
 });
 addProcess(); // 預設先給一個製程
 
 // ========== 載入/存檔/分享：邏輯比照浸染試染工具與CPB ==========
-const SAVED_SETS_KEY = "dyeEnergy_savedSets";
 let loadedSetName = "";
 
 function getSavedSets(){
@@ -404,10 +435,47 @@ function setSavedSets(sets){
 function collectAllData(){
   return { processes: processes, settings: getSettings() };
 }
+
+// 讀進來的資料（存檔的製程組、自動草稿）一律先整理過：缺的欄位補預設值、型別不對的修正，
+// 避免舊格式或壞掉的資料讓畫面出錯。製程 id 同時重新從 1 編起，並把計數器接在後面——
+// 不然載入後再按「新增製程」，新製程的 id 可能跟已載入的製程重複，會綁到錯的卡片。
+function normalizeProcess(raw, newId){
+  const num = (v, d) => (typeof v === "number" && isFinite(v)) ? v : d;
+  const r = (raw && typeof raw === "object") ? raw : {};
+  const dyeing = (Array.isArray(r.dyeingStages) && r.dyeingStages.length) ? r.dyeingStages : [{ targetTemp:60, rampMin:15, holdMin:60, drain:false }];
+  const wash = Array.isArray(r.washSteps) ? r.washSteps : [];
+  return {
+    id: newId,
+    name: (typeof r.name === "string" && r.name) ? r.name : ((state.lang==="en" ? "Process " : "製程 ") + newId),
+    fabricWeight: num(r.fabricWeight, 100),
+    bathRatio: num(r.bathRatio, 10),
+    initialTemp: num(r.initialTemp, 30),
+    machinePower: num(r.machinePower, 12),
+    heatSource: HEAT_SOURCES.includes(r.heatSource) ? r.heatSource : "heavyOil",
+    dyeingStages: dyeing.map(s => ({
+      targetTemp: num(s && s.targetTemp, 60), rampMin: num(s && s.rampMin, 0),
+      holdMin: num(s && s.holdMin, 0), drain: !!(s && s.drain)
+    })),
+    washSteps: wash.map(s => ({
+      targetTemp: num(s && s.targetTemp, 60), rampMin: num(s && s.rampMin, 0), holdMin: num(s && s.holdMin, 0)
+    }))
+  };
+}
+function normalizeSettings(raw){
+  const r = (raw && typeof raw === "object") ? raw : {};
+  const out = {};
+  Object.keys(DEFAULT_SETTINGS).forEach(k=>{
+    out[k] = (typeof r[k] === "number" && isFinite(r[k])) ? r[k] : DEFAULT_SETTINGS[k];
+  });
+  return out;
+}
 function applyAllData(data){
-  processes = data.processes || [];
+  const d = (data && typeof data === "object") ? data : {};
+  const rawList = Array.isArray(d.processes) ? d.processes : [];
+  processes = rawList.map((p, i) => normalizeProcess(p, i + 1));
+  processIdCounter = processes.length;
   if(processes.length === 0) processes.push(createProcess());
-  applySettingsToForm(data.settings || DEFAULT_SETTINGS);
+  applySettingsToForm(normalizeSettings(d.settings));
   renderProcessList();
   document.getElementById("resultsOutput").innerHTML = "";
 }
@@ -468,6 +536,12 @@ function deleteProcessSet(){
   if(sets === null) return;
   delete sets[name];
   if(!setSavedSets(sets)) return;
+  // 刪的剛好是目前載入的那一組：清掉「目前載入」狀態，輸入框提示改回預設，
+  // 不然留空按儲存會用已經不存在的名稱默默建立一份新的
+  if(name === loadedSetName){
+    loadedSetName = "";
+    document.getElementById("setNameInput").placeholder = T("setNamePh");
+  }
   updateSetList();
   alert(state.lang==="en" ? "Deleted." : "刪除成功！");
 }
@@ -510,6 +584,55 @@ async function shareToolUrl(){
   }
 }
 
+// ========== 自動存草稿 ==========
+// 使用情境：手機操作到一半切出去、再點回來，整個頁面會重新載入，填到一半的製程不能消失。
+// 做法：輸入、選單、按鈕動作之後 0.5 秒，把目前的製程＋自定義設定存進 localStorage（key 有專屬前綴）；
+// 頁面一開啟就讀回來。這份草稿跟「儲存製程組」是分開的，不會出現在載入清單裡，也不會蓋掉已命名的製程組。
+let autoSaveTimer = null;
+function autoSaveDraft(){
+  try{
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(collectAllData()));
+  }catch(err){
+    // 草稿存不進去（私密模式或空間滿）不影響使用，靜默略過
+    console.warn("Auto-save skipped:", err);
+  }
+}
+function scheduleAutoSave(){
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(autoSaveDraft, 500);
+}
+function clearAutoSaveDraft(){
+  clearTimeout(autoSaveTimer);
+  try{ localStorage.removeItem(AUTOSAVE_KEY); }catch(err){ /* ignore */ }
+}
+function restoreDraftOnLoad(){
+  let raw = null;
+  try{ raw = localStorage.getItem(AUTOSAVE_KEY); }catch(err){ return; }
+  if(!raw) return;
+  try{
+    applyAllData(JSON.parse(raw));
+  }catch(err){
+    console.warn("Draft is unreadable, ignored:", err);
+    clearAutoSaveDraft();
+  }
+}
+["input","change"].forEach(evtName=>{
+  document.addEventListener(evtName, scheduleAutoSave);
+});
+// 新增/刪除製程、階段、水洗、重設預設值這類按鈕動作不會發出 input/change，用點擊補上
+// （「清除」按鈕自己會刪掉草稿，不要在它之後又立刻存一份）
+document.addEventListener("click", (e)=>{
+  if(e.target.closest && e.target.closest("#clearProcessBtn")) return;
+  scheduleAutoSave();
+});
+restoreDraftOnLoad();
+
+// 記住上次選的語言（重新整理、從主畫面再開都維持）
+try{
+  if(localStorage.getItem(LANG_KEY) === "en") setLanguage("en");
+  else applyLanguage();
+}catch(err){ applyLanguage(); /* 讀不到就維持中文 */ }
+
 
 // ========== 計算結果：逐行對照原本工具的公式搬過來，數字邏輯完全不變 ==========
 // 原本用「染色模式」(twoStageTwoBaths等) 決定要不要重新加水/補時間，
@@ -517,7 +640,9 @@ async function shareToolUrl(){
 // 效果上等同原本的 twoStageTwoBaths 邏輯，只是不綁死在單一模式、可以逐階段自由控制
 
 function calcHeatEnergy(waterAmount, initialTemp, targetTemp, processTime, settings){
-  const heatingEnergy = waterAmount * settings.waterHeatCapacity * (targetTemp - initialTemp);
+  // 降溫（目標溫度比起始溫度低）不產生熱能消耗，溫差小於 0 一律當 0；
+  // 降溫的爬升分鐘仍計入製程時間，機台電力照常運轉（見 calculateEmissions 的時間計算）
+  const heatingEnergy = waterAmount * settings.waterHeatCapacity * Math.max(0, targetTemp - initialTemp);
   const maintainEnergy = waterAmount * settings.waterHeatCapacity * settings.temperatureMaintainFactor * processTime;
   return heatingEnergy + maintainEnergy;
 }
@@ -528,9 +653,13 @@ function calculateEmissions(process, settings){
   const residualWater = process.fabricWeight * settings.residualWaterFactor;
   const waterTopUpPerWash = Math.max(0, dyeingWaterAmount - residualWater);
 
-  const drainCount = process.dyeingStages.filter(s => s.drain).length;
+  // 排液之後要重新入水，「入水」算在後面接的那一步：
+  // 後面還有下一個染色階段 → 這次排液要算一次重新加水（補水量＋進出水時間）；
+  // 最後一個染色階段的排液，後面接的是水洗，水洗每次開始前本來就會算補水與進出水，所以不重複計算。
+  const lastStageIdx = process.dyeingStages.length - 1;
+  const drainCount = process.dyeingStages.filter((s, i) => s.drain && i < lastStageIdx).length;
 
-  // 總用水量：起始一次浴液量 + 每次水洗補水(扣掉殘留水量) + 每個排液的染色階段各補一次浴液
+  // 總用水量：起始一次浴液量 + 每次水洗補水(扣掉殘留水量) + 每個「後面還有染色階段」的排液各補一次浴液
   let totalWaterAmount = dyeingWaterAmount;
   totalWaterAmount += waterTopUpPerWash * process.washSteps.length;
   totalWaterAmount += waterTopUpPerWash * drainCount;
@@ -556,10 +685,12 @@ function calculateEmissions(process, settings){
   const totalThermalEnergy = (dyeingEnergy + washingEnergy) / (1 - settings.heatLossFactor) / 3600;
   const totalTime = dyeingTime + washingTime + (process.washSteps.length + 1) * settings.waterInOutTime;
   const electricityConsumption = (process.machinePower * totalTime) / 60;
-  const steamConsumption = totalThermalEnergy * 3600 / (settings.steamLatentHeat * settings.boilerEfficiency);
+  // 蒸汽：機台需要的熱能 ÷ 蒸汽潛熱（送到機台的量，跟鍋爐燒得好不好無關，不除鍋爐效率）
+  const steamConsumption = totalThermalEnergy * 3600 / settings.steamLatentHeat;
 
   const { heatValue, emissionFactor } = HEAT_SOURCE_DATA[process.heatSource];
-  const fuelConsumption = (steamConsumption * settings.steamLatentHeat) / (heatValue * settings.boilerEfficiency);
+  // 燃料：熱能 ÷（熱值 × 鍋爐效率）。鍋爐效率只在這裡算一次（v7 前蒸汽與燃料各除一次，會高估）
+  const fuelConsumption = (totalThermalEnergy * 3600) / (heatValue * settings.boilerEfficiency);
   const heatSourceCarbonEmissions = fuelConsumption * emissionFactor;
   const electricityCarbonEmissions = electricityConsumption * settings.electricityEmissionFactor;
   const totalCarbonEmissions = heatSourceCarbonEmissions + electricityCarbonEmissions;
@@ -599,7 +730,8 @@ function generateChartPoints(process, settings, drainCount){
     currentGroup.push({ t, temp: stage.targetTemp });
     if(stage.drain){
       drainMarkers.push({ t, temp: stage.targetTemp });
-      t += settings.waterInOutTime;
+      // 最後一個染色階段的排液，重新入水的時間算在後面第一道水洗，這裡不重複加（跟 calculateEmissions 一致）
+      if(index < process.dyeingStages.length - 1) t += settings.waterInOutTime;
     }
   });
   if(currentGroup.length) pointGroups.push(currentGroup);
@@ -675,14 +807,14 @@ function renderResultsOutput(results){
 
   if(results.length >= 2){
     document.getElementById("waterBarWrap").innerHTML = renderGroupedBarSVG(
-      [{ label: state.lang==="en"?"Water (L/kg)":"用水量 (L/kg)", values: results.map(r=>r.waterConsumptionPerKg) }],
+      [{ label: state.lang==="en"?"Water|L/kg":"用水量|L/kg", values: results.map(r=>r.waterConsumptionPerKg) }],
       results.map(r=>r.name)
     );
     document.getElementById("energyBarWrap").innerHTML = renderGroupedBarSVG(
       [
-        { label: state.lang==="en"?"Thermal (kWh/kg)":"熱能 (kWh/kg)", values: results.map(r=>r.thermalEnergyPerKg) },
-        { label: state.lang==="en"?"Electricity (kWh/kg)":"電力 (kWh/kg)", values: results.map(r=>r.electricityConsumptionPerKg) },
-        { label: state.lang==="en"?"CO₂ (kg/kg)":"CO₂ (kg/kg)", values: results.map(r=>r.carbonEmissionsPerKg) }
+        { label: state.lang==="en"?"Thermal|kWh/kg":"熱能|kWh/kg", values: results.map(r=>r.thermalEnergyPerKg) },
+        { label: state.lang==="en"?"Electricity|kWh/kg":"電力|kWh/kg", values: results.map(r=>r.electricityConsumptionPerKg) },
+        { label: "CO₂|kg/kg", values: results.map(r=>r.carbonEmissionsPerKg) }
       ],
       results.map(r=>r.name)
     );
@@ -700,12 +832,24 @@ function renderResultsOutput(results){
 // 分組長條圖：每個「類別」(用水量、或熱能/電力/CO2) 底下並排各製程的長條，方便互相比較
 function renderGroupedBarSVG(categories, processNames){
   const svgW = 340;
-  const svgH = 220;
   const padL = 44;
   const padR = 16;
   const padT = 28;
   const padB = 36;
-  const legendH = 24;
+  // 圖例依名稱長度自動換行，製程多、名稱長時不會被切掉；先算好要幾列再決定整張圖高度
+  const legendItemW = (name) => 13 + Math.min(name.length, 14) * 7.5 + 14;
+  const legendRows = [[]];
+  let rowW = 0;
+  processNames.forEach((name, pi) => {
+    const w = legendItemW(name);
+    if(rowW + w > svgW - padL - padR && legendRows[legendRows.length-1].length){
+      legendRows.push([]); rowW = 0;
+    }
+    legendRows[legendRows.length-1].push(pi);
+    rowW += w;
+  });
+  const legendH = 24 + (legendRows.length - 1) * 16;
+  const svgH = 196 + legendH;
 
   const plotW = svgW - padL - padR; // 280
   const plotH = svgH - padT - padB - legendH; // 132
@@ -771,17 +915,25 @@ function renderGroupedBarSVG(categories, processNames){
     });
 
     // Category Label
-    svg += `<text x="${groupCenterX.toFixed(1)}" y="${(padT + plotH + 16).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1C1B19" text-anchor="middle">${escapeHtmlE(cat.label)}</text>`;
+    // 類別名稱與單位分兩行畫（"名稱|單位"），並列多個類別時不會互相擠在一起
+    const [catName, catUnit] = String(cat.label).split("|");
+    svg += `<text x="${groupCenterX.toFixed(1)}" y="${(padT + plotH + 15).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1C1B19" text-anchor="middle">${escapeHtmlE(catName)}</text>`;
+    if(catUnit) svg += `<text x="${groupCenterX.toFixed(1)}" y="${(padT + plotH + 27).toFixed(1)}" font-size="9" font-weight="500" fill="#6B6862" text-anchor="middle">${escapeHtmlE(catUnit)}</text>`;
   });
 
-  // Legend at Bottom
-  const legendY = padT + plotH + padB + 2;
-  let legendX = padL;
-  processNames.forEach((name, pi) => {
-    const color = CHART_COLORS[pi % CHART_COLORS.length];
-    svg += `<circle cx="${(legendX + 5).toFixed(1)}" cy="${(legendY + 4).toFixed(1)}" r="4" fill="${color}"/>`;
-    svg += `<text x="${(legendX + 13).toFixed(1)}" y="${(legendY + 7).toFixed(1)}" font-size="10" font-weight="600" fill="#6B6862">${escapeHtmlE(name)}</text>`;
-    legendX += 13 + name.length * 7.5 + 14;
+  // Legend at Bottom（超過一列就換行；過長的名稱截短）
+  const legendY0 = padT + plotH + padB + 2;
+  legendRows.forEach((row, ri) => {
+    let legendX = padL;
+    const legendY = legendY0 + ri * 16;
+    row.forEach(pi => {
+      const color = CHART_COLORS[pi % CHART_COLORS.length];
+      const full = processNames[pi];
+      const name = full.length > 14 ? full.slice(0, 13) + "…" : full;
+      svg += `<circle cx="${(legendX + 5).toFixed(1)}" cy="${(legendY + 4).toFixed(1)}" r="4" fill="${color}"/>`;
+      svg += `<text x="${(legendX + 13).toFixed(1)}" y="${(legendY + 7).toFixed(1)}" font-size="10" font-weight="600" fill="#6B6862">${escapeHtmlE(name)}</text>`;
+      legendX += legendItemW(full);
+    });
   });
 
   svg += `</svg>`;

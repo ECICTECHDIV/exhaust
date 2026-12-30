@@ -40,6 +40,8 @@
     --radius-sm: 6px;
     --radius-md: 10px;
     --font-num: "IBM Plex Mono", "Source Code Pro", ui-monospace, monospace;
+    /* 內容最大寬度（含左右留白），頁首、分頁籤、內容共用同一個值 */
+    --content-max: clamp(760px, 90vw, 1280px);
     font-size: clamp(17px, 15.7px + 0.17vw, 19px);
   }
   *{box-sizing:border-box;}
@@ -51,7 +53,7 @@
     line-height:1.5;
     padding-bottom:64px;
   }
-  .shell{max-width:clamp(760px, 90vw, 1280px);margin:0 auto;padding:0 16px;}
+  .shell{max-width:var(--content-max);margin:0 auto;padding:0 16px;}
   @media (min-width:640px){
     .shell{padding:0 24px;}
   }
@@ -59,17 +61,22 @@
   header.top{
     background:var(--surface);
     border-bottom:1px solid var(--border);
-    padding:1rem 1rem;
+    /* 頁首上方留出 iPhone 瀏海／狀態列的安全區（主畫面版狀態列是透明的） */
+    padding:calc(1rem + env(safe-area-inset-top, 0px)) 16px 1rem;
   }
   @media (min-width:640px){
-    header.top{padding:1.5rem 1.5rem;}
+    header.top{padding:calc(1.5rem + env(safe-area-inset-top, 0px)) 24px 1.5rem;}
   }
   header.top .head-row{
     display:flex;
     align-items:center;
     gap:14px;
-    max-width:clamp(760px, 90vw, 1280px);
+    /* 扣掉頁首左右 padding，跟下方內容卡片的左右邊緣對齊 */
+    max-width:calc(var(--content-max) - 32px);
     margin:0 auto;
+  }
+  @media (min-width:640px){
+    header.top .head-row{max-width:calc(var(--content-max) - 48px);}
   }
   header.top .head-accent-bar{
     flex:0 0 auto;
@@ -85,10 +92,10 @@
     font-size:1.25rem;
     font-weight:700;
     letter-spacing:-.01em;
+    line-height:1.25;
     color:var(--ink);
-    white-space:nowrap;
-    overflow:hidden;
-    text-overflow:ellipsis;
+    /* 手機窄螢幕標題過長時換行，不再用「…」截掉 */
+    overflow-wrap:anywhere;
   }
   @media (min-width:640px){
     header.top h1{font-size:1.875rem;}
@@ -145,16 +152,17 @@
     .top-bar-label{ display:block; }
   }
   .top-bar-slim{
-    padding:1rem 1rem 0;
+    padding:1rem 16px 0;
     margin-bottom:1.25rem;
   }
   @media (min-width:640px){
     .top-bar-slim{
-      padding:1.5rem 1.5rem 0;
+      padding:1.5rem 24px 0;
       margin-bottom:1.5rem;
     }
   }
   .top-bar-slim .shell{
+    max-width:calc(var(--content-max) - 32px);
     padding:12px 14px;
     background:var(--surface);
     border:1px solid var(--border);
@@ -218,7 +226,7 @@
   .tabs-inner{
     display:flex;
     gap:2px;
-    max-width:clamp(760px, 90vw, 1280px);
+    max-width:var(--content-max);
     margin:0 auto;
     padding:0 8px;
     overflow-x:auto;
@@ -251,10 +259,8 @@
   nav.tabs .tab-icon{width:19px;height:19px;display:block;}
   nav.tabs .tab-icon svg{width:100%;height:100%;display:block;}
 
-  main{padding:1.25rem 1rem 1rem;}
   main.shell{padding-top:1.25rem;}
   @media (min-width:640px){
-    main{padding:1.5rem;}
     main.shell{padding-top:1.5rem;}
   }
   .panel{display:none;}
@@ -300,11 +306,12 @@
     color:var(--ink-soft);
     margin-bottom:6px;
   }
+  .field-hint{font-size:.74rem;color:var(--ink-faint);margin-top:4px;line-height:1.4;}
   .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
   .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}
   /* 同一排欄位標籤保留兩行高度，避免其中一個標籤換行時、跟旁邊沒換行的欄位輸入框對不齊 */
   .row2 .field label, .row3 .field label{
-    min-height:2.6em;
+    min-height:3em;
     display:flex;
     align-items:flex-end;
   }
@@ -337,7 +344,6 @@
     box-shadow:0 0 0 3px var(--brand-tint);
     background:#fff;
   }
-
   .btn{
     display:inline-block;
     background:var(--brand);
@@ -362,7 +368,7 @@
     font-weight:600;
     font-size:.85rem;
     cursor:pointer;
-    padding:4px 10px;
+    padding:8px 10px;
   }
   .add-row-btn:active{text-decoration:underline;}
   .clear-link{
@@ -372,7 +378,7 @@
     cursor:pointer;
     background:none;
     border:none;
-    padding:4px 2px;
+    padding:8px 4px;
     text-decoration:underline;
   }
 
@@ -407,9 +413,10 @@
   }
   .process-card-header.open .process-card-chevron{transform:rotate(180deg);}
   .process-card-body{padding:16px;display:none;}
+  /* 刪除鈕：手機上至少 36px，才不容易在輸入框旁邊誤觸 */
   .process-card-delete{
     flex:0 0 auto;
-    width:30px;height:30px;
+    width:36px;height:36px;
     border-radius:50%;
     border:none;
     background:var(--danger-tint);
@@ -450,7 +457,7 @@
   }
   .stage-row-del{
     flex:0 0 auto;
-    width:26px;height:26px;
+    width:36px;height:36px;
     border-radius:50%;
     border:none;
     background:var(--danger-tint);
@@ -486,6 +493,8 @@
   .result-num-box .v small{font-size:.75rem;font-weight:600;color:var(--ink-soft);}
   .result-num-box .perkg{font-size:.74rem;color:var(--ink-faint);margin-top:2px;font-family:var(--font-num);}
 
+  /* 結果表格：窄螢幕數字太長時，表格可以在卡片內橫向捲動，不會把版面撐破 */
+  .result-card{overflow-x:auto;}
   .result-data-table{width:100%;border-collapse:collapse;font-size:.86rem;}
   .result-data-table th{
     padding:8px 4px;
@@ -536,7 +545,7 @@
 
   .results-grid{
     display:grid;
-    grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns:repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap:16px;
     align-items:start;
   }
@@ -560,6 +569,19 @@
     font-size:.72rem;
     color:var(--ink-faint);
   }
+  /* 手機：輸入框字級要 16px 以上，iPhone Safari 點進去才不會自動放大畫面
+     （放在所有輸入框規則之後，並用同等或更高的權重蓋過上面各處的字級） */
+  @media (max-width:639px){
+    input[type=number], input[type=text], select, textarea,
+    .top-bar-slim select, .top-bar-slim input[type=text],
+    .stage-row .stage-row-top select, .stage-row-grid input{
+      font-size:16px;
+    }
+  }
+
+  @media (min-width:640px){
+    .top-bar-slim .shell{max-width:calc(var(--content-max) - 48px);}
+  }
 </style>
 </head>
 <body>
@@ -575,7 +597,7 @@
         <button type="button" id="langBtnZh" class="lang-seg-btn active" onclick="setLanguage('zh')">中</button>
         <button type="button" id="langBtnEn" class="lang-seg-btn" onclick="setLanguage('en')">EN</button>
       </div>
-      <button type="button" id="shareBtn" onclick="shareToolUrl()" title="分享">
+      <button type="button" id="shareBtn" onclick="shareToolUrl()" title="複製網址" data-i18n-title="shareBtn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
       </button>
     </div>
@@ -645,6 +667,7 @@
         <div class="field">
           <label data-i18n="boilerEfficiencyLabel">鍋爐效率 (0-1)</label>
           <input type="number" id="s_boilerEfficiency" value="0.8" step="0.01" min="0.01" max="1">
+          <div class="field-hint" data-i18n="boilerEfficiencyHint">燃料的熱變成蒸汽熱的比例，只影響燃料用量</div>
         </div>
         <div class="field">
           <label data-i18n="steamLatentHeatLabel">蒸汽潛熱 (kJ/kg)</label>
@@ -698,42 +721,25 @@
       <h2 data-i18n="methodsTitle">計算方式說明</h2>
 
       <div class="grp-title" data-i18n="m_waterTitle">用水量</div>
-      <p class="method-text" data-i18n="m_waterText">總用水量 = 起始浴液量（布重 × 浴比）+ 每次水洗的補水量 + 每次「排液」重新加水的補水量。
-
-補水量會先扣掉殘留在布料上、不用重新補的水量（殘留水量係數 × 布重），所以補水量 = max(0, 浴液量 − 殘留水量)。</p>
+      <p class="method-text" data-i18n="m_waterText"></p>
 
       <div class="grp-title" data-i18n="m_thermalTitle">熱能</div>
-      <p class="method-text" data-i18n="m_thermalText">每一段（染色階段或水洗步驟）所需熱能 = 加熱能量 + 保溫耗損能量。
-
-加熱能量 = 浴液量 × 水的比熱 × 溫差（跟時間快慢無關，單純看溫差）；
-保溫耗損能量 = 浴液量 × 水的比熱 × 保溫耗損係數 × 保溫時間。
-
-全部段落加總後，再除以（1 − 熱損耗係數）反映管路/槽體散失，最後單位從 kJ 換算成 kWh。</p>
+      <p class="method-text" data-i18n="m_thermalText"></p>
 
       <div class="grp-title" data-i18n="m_timeTitle">總製程時間</div>
-      <p class="method-text" data-i18n="m_timeText">每段時間 = 爬升分鐘 + 保溫分鐘；有勾選「排液」的階段，額外加一次進出水時間。
-
-水洗每次開始前也各加一次進出水時間，整體再加一次起始進出水時間。</p>
+      <p class="method-text" data-i18n="m_timeText"></p>
 
       <div class="grp-title" data-i18n="m_electricityTitle">電力消耗</div>
-      <p class="method-text" data-i18n="m_electricityText">電力消耗 = 機台功率 × 總製程時間（換算成小時）。</p>
+      <p class="method-text" data-i18n="m_electricityText"></p>
 
       <div class="grp-title" data-i18n="m_steamTitle">蒸汽與燃料消耗</div>
-      <p class="method-text" data-i18n="m_steamText">蒸汽消耗由總熱能反推：
-蒸汽消耗 = 總熱能 × 3600 ÷（蒸汽潛熱 × 鍋爐效率）。
-
-燃料消耗再由蒸汽消耗反推：
-燃料消耗 = （蒸汽消耗 × 蒸汽潛熱）÷（熱源熱值 × 鍋爐效率）。
-
-不同熱源（煤／重油／天然氣）的熱值與排放係數已內建，選了熱源會自動代入對應數值。</p>
+      <p class="method-text" data-i18n="m_steamText"></p>
 
       <div class="grp-title" data-i18n="m_carbonTitle">CO₂排放</div>
-      <p class="method-text" data-i18n="m_carbonText">CO₂排放 = 熱源燃燒排放（燃料消耗 × 熱源排放係數）+ 用電排放（電力消耗 × 電力排放係數）。</p>
+      <p class="method-text" data-i18n="m_carbonText"></p>
 
       <div class="grp-title" data-i18n="m_drainTitle">「排液」的意義</div>
-      <p class="method-text" data-i18n="m_drainText">染色階段勾選「排液」，代表這一段結束後會把缸內的水排掉、重新加水到初溫，才進入下一階段——下一階段的起始溫度會是「初溫」，不是接續這一段的溫度；同時會多算一次補水量跟一次進出水時間。
-
-不勾排液，下一階段就直接從這一段的溫度繼續加溫或降溫，中間不重新加水。</p>
+      <p class="method-text" data-i18n="m_drainText"></p>
     </div>
   </section>
 
@@ -741,7 +747,7 @@
 
 <footer class="app-footer no-print">
   <a href="https://everlight-ccbu.com/" target="_blank" rel="noopener">everlight-ccbu.com</a>
-  <div class="app-version">v2026.09.12</div>
+  <div class="app-version"></div>
 </footer>
 
 <script src="./data.js"></script>
